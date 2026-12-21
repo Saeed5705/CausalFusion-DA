@@ -39,7 +39,7 @@ class AblationRunner(Runner):
   self.log(dict(event='epoch_summary',**summary))
   if epoch+1 in self.cfg['milestones'] or epoch+1==self.cfg['warmup_epochs']+self.cfg['calibration_epochs']:
    was=self.student.training
-   source=Pairs(self.cfg['source_root'],self.cfg['source_manifest'],True,geometry_mode=self.cfg['geometry_mode'])
+   source=Pairs(self.cfg['source_root'],self.cfg['source_manifest'],True)
    result=inspect(self.student,source,self.cfg['device'],self.cfg['source_check_images'],True)
    self.student.train(was)
    (self.out/f'source_fit_epoch_{epoch+1:03d}.json').write_text(json.dumps(result,indent=2))
@@ -52,18 +52,12 @@ class AblationRunner(Runner):
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--stop-after-epoch',type=int);a=p.parse_args()
- cfg=json.loads(Path(a.config).read_text())
- if cfg.get('rpn_pre_nms_top_n_test') != 3200 or cfg.get('rpn_post_nms_top_n_test') != 800:
-  raise ValueError('Final run requires explicit RPN inference budget 3200/800 in the run config')
- out=Path(cfg['output']);out.mkdir(parents=True,exist_ok=True)
- source=Pairs(cfg['source_root'],cfg['source_manifest'],True,geometry_mode=cfg['geometry_mode'])
+ cfg=json.loads(Path(a.config).read_text());out=Path(cfg['output']);out.mkdir(parents=True,exist_ok=True)
+ source=Pairs(cfg['source_root'],cfg['source_manifest'],True)
  target=Pairs(cfg['target_root'],cfg['target_train_manifest'],False,geometry_mode=cfg['geometry_mode'])
- if source.classes!=cfg['classes'] or target.classes!=cfg['classes']:
-  raise ValueError('Prepared manifest classes do not match the configured ordered taxonomy')
  if len(source)<cfg['max_steps_per_epoch']:
   raise ValueError('Source has fewer samples than the declared steps/epoch. Use a documented sampler; do not silently shorten epochs.')
  test=Pairs(cfg['target_root'],cfg['target_test_manifest'],False,geometry_mode=cfg['geometry_mode']);validate_disjoint(target,test)
- if test.classes!=cfg['classes']: raise ValueError('Target test class order differs from config')
  runner=AblationRunner(cfg);runner.contract_hash=config_hash(cfg)
  if a.stop_after_epoch is not None:
   if not 1<=a.stop_after_epoch<=cfg['epochs']:raise ValueError('Invalid pilot boundary')

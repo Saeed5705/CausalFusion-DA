@@ -1,4 +1,4 @@
-"""Explicit adapted A0-A6 definitions; multi-class native-resize protocol."""
+"""Explicit adapted A0-A6 definitions; person-only protocol, not legacy nuisance-head claims."""
 from copy import deepcopy
 VARIANTS={
  'A0_full':dict(label='Full configured model',agreement='both',enable_aux=True,lambda_adv=.01,lambda_response=.1,lambda_pseudo=1.),
@@ -11,9 +11,6 @@ VARIANTS={
 }
 def variant_config(base,name,seed,output):
  if name not in VARIANTS:raise ValueError(name)
- c=deepcopy(base)
- if int(c.get('rpn_pre_nms_top_n_test',0)) != 3200 or int(c.get('rpn_post_nms_top_n_test',0)) != 800:
-  raise ValueError('Final suite requires explicit RPN inference budget 3200/800')
- c.update(VARIANTS[name]);c.update(variant=name,seed=seed,output=str(output),experiment='A0_A6_residual_gate_v2',precision_revision='fp32_ROI_v1')
+ c=deepcopy(base);c.update(VARIANTS[name]);c.update(variant=name,seed=seed,output=str(output),experiment='A0_A6_residual_gate_v2',precision_revision='fp32_ROI_v1')
  c['candidate_policy']=dict(raw_class_threshold=.9,rpn_objectness_threshold=.7,joint_score_threshold=.7,weak_view_iou=.7,nms_iou=.5,max_candidates=100)
  return c

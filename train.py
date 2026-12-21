@@ -45,18 +45,16 @@ def pseudo(teacher,r,t,cfg):
         mutual=iou.argmax(0)[indices]==torch.arange(len(indices),device=indices.device)
         good=(first['scores']>=cfg['pseudo_confidence']) & (values>=cfg['pseudo_iou']) & mutual
         good &= second['scores'][indices]>=cfg['pseudo_confidence']
-        good &= first['labels']==second['labels'][indices]
     else:
         good=torch.zeros_like(first['scores'],dtype=torch.bool)
         values=torch.zeros_like(first['scores'])
     boxes=first['boxes'][good].detach()
-    pseudo_labels=first['labels'][good].detach()
     confidence=first['scores'][good].detach()
     consistency=values[good].detach()
     uncertain=first['boxes'][first['scores']>=cfg['ignore_confidence']].detach()
     diagnostics.update(second_detections=len(second['boxes']),accepted=len(boxes))
     teacher.last_pseudo_diagnostics=diagnostics
-    return boxes,pseudo_labels,confidence,confidence*consistency,uncertain
+    return boxes,confidence,confidence*consistency,uncertain
 
 
 def atomic_save(path,state):
@@ -227,9 +225,8 @@ class Runner:
         atomic_save(self.out/'latest.pt',state)
     def resume(self,path):
         state=torch.load(path,map_location='cpu',weights_only=False)
-        for key in ('feature_dim','min_size','max_size','nodes','source_root','target_root','classes','num_classes',
-                    'source_manifest','target_train_manifest','target_test_manifest','target_eval_manifest','seed','warmup_epochs','calibration_epochs','geometry_mode','protocol','max_steps_per_epoch','gate_revision','gate_residual_strength','experiment','agreement','enable_aux',
-                    'rpn_pre_nms_top_n_test','rpn_post_nms_top_n_test'):
+        for key in ('feature_dim','min_size','max_size','nodes','source_root','target_root',
+                    'source_manifest','target_train_manifest','seed','warmup_epochs','calibration_epochs','geometry_mode','protocol','max_steps_per_epoch','gate_revision','gate_residual_strength','experiment','agreement','enable_aux'):
             if state['config'].get(key)!=self.cfg.get(key): raise ValueError(f'Resume config mismatch: {key}')
         for key in ('student','evaluator','teacher','disc'):
             getattr(self,key).load_state_dict(state[key])
@@ -304,7 +301,7 @@ class Runner:
                     # Current calibration heads are copied directly; only theta uses EMA.
                     self.teacher.heads.load_state_dict({k:v.detach().cpu() for k,v in self.student.heads.state_dict().items()})
                     with resident(self.teacher,self.device) as teacher:
-                        b,pseudo_labels,confidence,mw,uncertain=self.make_pseudo(teacher,tr,tt,cfg)
+                        b,confidence,mw,uncertain=self.make_pseudo(teacher,tr,tt,cfg)
                     if len(b):
                         _,gamma,_=self.local_features(tr,tt,b)
                         w=confidence if cfg.get('gate_revision')=='residual_v2' else confidence*gamma.detach()
@@ -323,7 +320,7 @@ class Runner:
                         self.student.train()
                         strong_r=intervene(tr,random.randrange(3),random.choice(cfg['nodes']))
                         strong_t=intervene(tt,random.randrange(3,6),random.choice(cfg['nodes']))
-                        py={'boxes':b,'labels':pseudo_labels}
+                        py={'boxes':b,'labels':torch.ones(len(b),dtype=torch.int64,device=b.device)}
                         with self.amp(): pl=self.student.loss(strong_r,strong_t,py,weight=w,uncertain=uncertain)
                         self.epoch_activity['pseudo_loss_steps']+=1
                         self.log(dict(event='target_pseudo_loss',objects=len(b),loss=float(pl.detach())))
@@ -380,16 +377,14 @@ def main():
     if mode=='registered' and not cfg['registration_verified']:
         raise SystemExit('Registered mode requires verified registration. Native-resize mode is available in config.json.')
     if mode=='native_resize':
-        if cfg.get('protocol')!='unregistered_native_resize_multiclass':raise SystemExit('Native geometry requires its explicit multi-class protocol tag')
-        print('PROTOCOL: native thermal images resized to RGB canvas; spatial registration is NOT claimed.',flush=True)
+        if cfg.get('protocol')!='unregistered_native_resize_person_only':raise SystemExit('Native geometry requires its explicit protocol tag')
+        print('PROTOCOL: native FLIR thermal resized to RGB canvas; spatial registration is NOT claimed.',flush=True)
     if cfg['evaluator_refresh_epochs']!=0:
         raise SystemExit('This release uses the paper\'s frozen-evaluator control; evaluator_refresh_epochs must be 0.')
     if cfg['warmup_epochs']<1 or cfg['calibration_epochs']<1:
         raise SystemExit('At least one source and one calibration warmup epoch required.')
-    source=Pairs(cfg['source_root'],cfg['source_manifest'],True,geometry_mode=mode)
+    source=Pairs(cfg['source_root'],cfg['source_manifest'],True)
     target=Pairs(cfg['target_root'],cfg['target_train_manifest'],False,geometry_mode=mode)
-    if source.classes != cfg['classes'] or target.classes != cfg['classes']:
-        raise SystemExit('Source/target manifest class taxonomy does not match config classes')
     if cfg['target_test_manifest']:
         from data import validate_disjoint
         test=Pairs(cfg['target_root'],cfg['target_test_manifest'],False,geometry_mode=mode)

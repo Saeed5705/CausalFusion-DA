@@ -23,10 +23,8 @@ class Pairs(Dataset):
         allowed=('registered_rgb',) if geometry_mode=='registered' else ('native_rgb','registered_rgb')
         if coordinate not in allowed:
             raise ValueError('Manifest coordinate_system is incompatible with the explicit geometry mode')
-        self.classes = list(raw.get('classes', []))
-        if not self.classes or len(set(self.classes)) != len(self.classes):
-            raise ValueError('Manifest must declare a nonempty, unique ordered class list.')
-        self.class_to_id = {name: i + 1 for i, name in enumerate(self.classes)}
+        if raw.get('classes') != ['person']:
+            raise ValueError('This transfer uses only shared person class, foreground id=1.')
         self.rows = raw['samples']
         if not self.rows:
             raise ValueError('Empty manifest')
@@ -58,8 +56,8 @@ class Pairs(Dataset):
         if self.labeled:
             boxes = torch.tensor(row['boxes'], dtype=torch.float32).reshape(-1, 4)
             labels = torch.tensor(row['labels'], dtype=torch.int64)
-            if len(labels) != len(boxes) or (labels < 1).any() or (labels > len(self.classes)).any():
-                raise ValueError(f'labels must be foreground IDs in [1, {len(self.classes)}]')
+            if len(labels) != len(boxes) or (labels != 1).any():
+                raise ValueError('labels must match boxes and contain only person=1')
             w, h = sizes[0]
             if len(boxes) and (not torch.isfinite(boxes).all() or
                 (boxes[:, 2:] <= boxes[:, :2]).any() or (boxes < 0).any() or
@@ -76,6 +74,6 @@ def validate_disjoint(a, b):
         raise ValueError('Training/test image overlap detected')
 
 def manifest_template():
-    return {'coordinate_system': 'native_rgb', 'classes': ['person','car'], 'samples': [
-        {'id': 'unique-frame-id', 'rgb': 'Vis/000001.png',
-         'thermal': 'Ir/000001.png', 'boxes': [[10, 20, 50, 100]], 'labels': [1]}]}
+    return {'coordinate_system': 'registered_rgb', 'classes': ['person'], 'samples': [
+        {'id': 'unique-frame-id', 'rgb': 'visible/train/000001.jpg',
+         'thermal': 'infrared/train/000001.jpg', 'boxes': [[10, 20, 50, 100]], 'labels': [1]}]}
